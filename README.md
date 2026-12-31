@@ -56,15 +56,17 @@ See **[plan.md](./plan.md)** for the detailed design, implementation tasks, test
 ## Requirements
 
 - Linux is the current development target.
-- Blood compiler/toolchain compatible with this package.
 - Git.
-- Clang is only required if the selected Blood execution engine needs a native host compiler.
+- The project-pinned Blood compiler: **0.0.28**.
+- Clang 16 or newer for native Linux x86-64 builds. The VM test engine is used for the current baseline because the previous development host had Clang 10.
 
-The repository's `AGENTS.md` records a previous development setup using **Blood v0.0.28** and Clang 10. It also records using the VM test engine because that host compiler was too old for the default native engine. This is historical environment information, not confirmation that the same toolchain is currently installed.
+The `package.blood` manifest now contains `toolchain: "0.0.28"`. Blood supports this manifest field and will select the pinned compiler when commands are run from inside the project. This avoids silently using a different compiler version for this codebase.
 
 ## Phase 0 — verify your environment
 
-Before editing the agent implementation, open a terminal at the repository root and run:
+### 1. Check the machine
+
+Open a terminal at the repository root and run:
 
 ```bash
 command -v blood || true
@@ -74,22 +76,63 @@ clang --version
 git status --short
 ```
 
-If `blood --version` says the command is not found, Blood is not available on your current PATH. Install the intended Blood version using its official installation instructions, then open a new terminal and repeat the checks.
+The earlier setup session removed the `~/.blood` installation, so do not assume the `blood` command is still installed.
 
-Once Blood is available, record the baseline:
+### 2. Install the Blood CLI if it is missing
+
+Use the official installer from the Blood project. Download and inspect the script before executing it:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.sh
+less install.sh
+sh install.sh
+```
+
+Add Blood to the current shell's PATH:
+
+```bash
+export PATH="$HOME/.blood/bin:$PATH"
+```
+
+To make this persistent for Bash, add the same export line to `~/.bashrc`, then open a new terminal or run `source ~/.bashrc`.
+
+Verify the bootstrap CLI:
+
+```bash
+blood --version
+```
+
+### 3. Install and select the project-pinned compiler
+
+From the repository root:
+
+```bash
+blood toolchain install 0.0.28
+blood toolchain list
+blood --version
+```
+
+Because `package.blood` pins `0.0.28`, Blood should select that version for this project. If the command prompts to download the pinned version, approve it. If it reports that the version cannot be found, stop and share the exact error rather than switching the project to a newer compiler.
+
+### 4. Read the compiler guides and establish a baseline
 
 ```bash
 blood guide
 blood guide std
+blood guide list
 blood check
 blood test --engine vm
 ```
 
-Use the guide for the installed version to inspect the exact standard-library APIs before using filesystem, path, JSON, HTTP, environment, or process functionality. Do not copy API names from a different Blood version without checking them.
+Record the output and any failures before making implementation changes. Use the v0.0.28 guide to verify exact filesystem, path, JSON, HTTP, environment, and process APIs before writing code.
+
+### Linux native compiler note
+
+The upstream Blood project currently documents **Clang 16+** as a requirement for native Linux x86-64 builds. The earlier development machine had Clang 10, which is why the repository's `AGENTS.md` specifies the VM test engine. Keep using `blood test --engine vm` for the baseline; do not attempt a native build until the host compiler meets the requirement.
 
 ### Phase 0 status
 
-Phase 0 is complete only after the installed Blood version and the baseline results have been recorded. The README and roadmap do not claim that the local machine has been verified automatically.
+Phase 0 is not marked complete until the local machine has confirmed the pinned Blood version and produced baseline results for `blood check` and `blood test --engine vm`. Repository documentation and manifest updates are complete, but they do not prove that the user's local environment has been verified.
 
 ## Development commands
 
@@ -103,7 +146,7 @@ blood check
 blood test --engine vm
 ```
 
-Use the VM test command while the environment matches the Clang limitation documented in `AGENTS.md`. Re-check the toolchain before switching engines.
+Use the VM test command while the host compiler is below the native-build requirement. Re-check the toolchain before switching engines.
 
 ## Security principles
 
