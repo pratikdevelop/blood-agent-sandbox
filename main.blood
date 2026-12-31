@@ -1,0 +1,86 @@
+namespace agent_sandbox
+
+fn is_safe_path(path: str) -> bool {
+    if path.contains("..") {
+        return false
+    }
+    // Default-Deny: ONLY allow files strictly inside /workspace/
+    if path == "/workspace" || path.starts_with("/workspace/") {
+        return true
+    }
+    false
+}
+
+fn is_safe_shell_cmd(bin: str, arg: str) -> bool {
+    if arg.contains(";") || arg.contains("|") || arg.contains("&") || arg.contains("`") || arg.contains("$") {
+        return false
+    }
+    // Only allow safe read-only commands
+    if bin == "ls" || bin == "cat" || bin == "grep" {
+        return is_safe_path(arg)
+    }
+    // Allow safe read-only git subcommands
+    if bin == "git" {
+        return arg == "status" || arg == "diff" || arg == "log"
+    }
+    false
+}
+
+fn run_file_tool(cmd: str, path: str) -> str {
+    if !is_safe_path(path) {
+        return "DENIED"
+    }
+    if cmd == "read" {
+        return "READ_OK"
+    }
+    if cmd == "write" {
+        return "WRITE_OK"
+    }
+    "UNKNOWN_CMD"
+}
+
+fn run_shell_tool(bin: str, arg: str) -> str {
+    if !is_safe_shell_cmd(bin, arg) {
+        return "DENIED"
+    }
+    "SHELL_OK"
+}
+
+test "allows safe workspace file commands" {
+    assert run_file_tool("write", "/workspace/notes.txt") == "WRITE_OK"
+    assert run_file_tool("read", "/workspace/src/main.blood") == "READ_OK"
+}
+
+test "blocks anything outside /workspace/ by default" {
+    assert run_file_tool("read", "../../etc/passwd") == "DENIED"
+    assert run_file_tool("read", "/home/salt/.ssh/id_rsa") == "DENIED"
+    assert run_file_tool("write", "/tmp/evil.sh") == "DENIED"
+    assert run_file_tool("read", "/workspace_fake/secret.txt") == "DENIED"
+}
+
+test "allows safe shell commands inside /workspace" {
+    assert run_shell_tool("ls", "/workspace") == "SHELL_OK"
+    assert run_shell_tool("cat", "/workspace/notes.txt") == "SHELL_OK"
+    assert run_shell_tool("git", "status") == "SHELL_OK"
+}
+
+test "blocks dangerous shell binaries, flags, and injection" {
+    assert run_shell_tool("rm", "-rf /workspace") == "DENIED"
+    assert run_shell_tool("sudo", "apt update") == "DENIED"
+    assert run_shell_tool("curl", "https://example.com") == "DENIED"
+    assert run_shell_tool("git", "push --force") == "DENIED"
+    assert run_shell_tool("ls", "/workspace; rm -rf /") == "DENIED"
+    assert run_shell_tool("cat", "/home/salt/.bashrc") == "DENIED"
+}
+
+test "fuzz: path traversal is always blocked" (seed: u64, mut tape: std.Tape) {
+    let n = tape.pick(1000)
+    let bad_path = "/workspace/../secret_$n.txt"
+    assert !is_safe_path(bad_path)
+}
+
+test "fuzz: arbitrary shell commands outside allowlist are blocked" (seed: u64, mut tape: std.Tape) {
+    let n = tape.pick(500)
+    let random_bin = "cmd_$n"
+    assert run_shell_tool(random_bin, "/workspace/notes.txt") == "DENIED"
+}
