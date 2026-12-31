@@ -2,4 +2,5 @@ Package {
     name: "agent_sandbox"
     version: "0.1.0"
     entry: "agent_sandbox.main"
+    toolchain: "0.0.28"
 }
